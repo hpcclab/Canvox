@@ -53,6 +53,13 @@ Canvox follows a voice-driven accessibility pipeline:
 
 This hybrid rule-based and LLM-assisted design helps balance reliability for structured tasks with flexibility for natural-language interaction.
 
+## OpenRouter setup
+
+1. Create an API key at https://openrouter.ai/keys.
+2. Reload Canvox at `chrome://extensions` and refresh your Canvas tab.
+3. Open Canvox's extension options, paste the key under **OpenRouter setup**, and click **Save**.
+4. Ask a question about the current page, such as “What does this assignment require?”
+
 ## Team
 
 **Team Name:** Null Pointers

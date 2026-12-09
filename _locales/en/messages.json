@@ -204,6 +204,24 @@
 	"opt_clear_btn": {
 		"message": "Clear"
 	},
+	"opt_api_heading": {
+		"message": "OpenRouter setup"
+	},
+	"opt_api_key": {
+		"message": "OpenRouter API key"
+	},
+	"opt_api_help": {
+		"message": "With a key saved, Canvox may send your command and relevant text from the current page to OpenRouter."
+	},
+	"opt_api_saved": {
+		"message": "Key saved for this session. AI requests use OpenRouter."
+	},
+	"opt_api_cleared": {
+		"message": "Using Gemini Nano when available."
+	},
+	"opt_api_storage_error": {
+		"message": "Could not access the saved OpenRouter API key."
+	},
 	"opt_lang_heading": {
 		"message": "Language"
 	},

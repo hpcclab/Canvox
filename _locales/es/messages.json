@@ -204,6 +204,24 @@
 	"opt_clear_btn": {
 		"message": "Borrar"
 	},
+	"opt_api_heading": {
+		"message": "Configuración de OpenRouter"
+	},
+	"opt_api_key": {
+		"message": "Clave de API de OpenRouter"
+	},
+	"opt_api_help": {
+		"message": "Con una clave guardada, Canvox puede enviar tu comando y el texto pertinente de la página actual a OpenRouter."
+	},
+	"opt_api_saved": {
+		"message": "Clave guardada para esta sesión. Las solicitudes de IA usan OpenRouter."
+	},
+	"opt_api_cleared": {
+		"message": "Se usa Gemini Nano cuando está disponible."
+	},
+	"opt_api_storage_error": {
+		"message": "No se pudo acceder a la clave de API de OpenRouter guardada."
+	},
 	"opt_lang_heading": {
 		"message": "Idioma"
 	},

@@ -145,6 +145,10 @@
 			.lang-status p {
 				margin: 4px 0;
 			}
+			#api-key-help {
+				margin: 0;
+				font-size: 0.9rem;
+			}
 		</style>
 	</head>
 	<body>
@@ -208,6 +212,34 @@
 				</div>
 
 				<div id="langStatus" class="lang-status" role="status" aria-live="polite"></div>
+			</section>
+
+			<section aria-labelledby="api-heading">
+				<h2 id="api-heading" data-i18n="opt_api_heading">OpenRouter setup</h2>
+
+				<form id="openrouter-settings" autocomplete="off">
+					<label class="field-label" for="api-key" data-i18n="opt_api_key">OpenRouter API key</label>
+					<input id="api-key" type="password" required aria-describedby="api-key-help" />
+					<div class="row">
+						<button id="save-api-key" class="btn-primary" type="submit" data-i18n="opt_save_btn" disabled>
+							Save
+						</button>
+						<button
+							id="clear-api-key"
+							class="btn-secondary"
+							type="submit"
+							data-i18n="opt_clear_btn"
+							formnovalidate
+							disabled
+						>
+							Clear
+						</button>
+					</div>
+				</form>
+				<div id="api-key-status" class="status" role="status"></div>
+				<p id="api-key-help" data-i18n="opt_api_help">
+					With a key saved, Canvox may send your command and relevant text from the current page to OpenRouter.
+				</p>
 			</section>
 		</main>
 

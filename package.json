@@ -1,7 +1,7 @@
 {
 	"type": "module",
 	"scripts": {
-		"test": "node --test tests/translate.test.js"
+		"test": "node --test tests/*.test.js"
 	},
 	"devDependencies": {
 		"prettier": "^3.9.10"

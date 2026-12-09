@@ -1,5 +1,7 @@
 "use strict";
 
+import { OPENROUTER_KEY_STORAGE, requestOpenRouter } from "./lib/openrouter.js";
+
 // Default settings saved on first install.
 // Copied from src/model/settings.js (same values). The service worker must NOT
 // import that file: it pulls in the old src/ page code (recognition.js,
@@ -33,18 +35,18 @@ const DEFAULT_SETTINGS = {
 
 //temporary testing code for geminiPlanner.js (from llm-integration; kept commented out)
 /*
-import { createGeminiPlanner } from "./src/model/geminiPlanner.js";
+import { createPlanner } from "./src/model/geminiPlanner.js";
 
 console.log(
   "[Canvox] Gemini planner import:",
-  typeof createGeminiPlanner
+  typeof createPlanner
 );
 
 (async () => {
   let planner;
 
   try {
-    planner = await createGeminiPlanner();
+    planner = await createPlanner();
 
     const plan = await planner.plan(
       "Open my Canvas calendar."
@@ -108,9 +110,22 @@ function normalizeUrl(rawUrl, sender) {
 	}
 }
 
+async function promptOpenRouter({ instructions, input, schema }) {
+	const { [OPENROUTER_KEY_STORAGE]: key } = await chrome.storage.session.get(OPENROUTER_KEY_STORAGE);
+	if (!key) return { ok: true, text: null };
+
+	return requestOpenRouter(key, { instructions, input, schema });
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 	try {
 		const kind = message?.action || message?.type;
+		if (kind === "CONVOX_OPENROUTER_PROMPT" && sender.id === chrome.runtime.id) {
+			promptOpenRouter(message).then(sendResponse, () => {
+				sendResponse({ ok: false, error: "Could not reach OpenRouter. Try again." });
+			});
+			return true;
+		}
 
 		if (kind === "getMicrophoneStatus") {
 			chrome.storage.sync.get("microphoneActive", (data) => {

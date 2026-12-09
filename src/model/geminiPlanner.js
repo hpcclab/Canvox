@@ -1,4 +1,6 @@
 //geminiPlanner.js
+import { promptOpenRouter } from "../../lib/openrouter.js";
+
 const PLANNER_INSTRUCTIONS = `
 You are the command planner for Canvox, a Canvas accessibility extension.
 
@@ -37,11 +39,8 @@ IMPORTANT RULES:
 - Before returning the plan, ensure all user-facing text is written in English.
 `;
 
-export async function createGeminiPlanner() {
-	if (typeof LanguageModel === "undefined") {
-		throw new Error("Chrome Prompt API is unavailable.");
-	}
-
+export async function createPlanner() {
+	let localSession;
 	const PLAN_SCHEMA = {
 		type: "object",
 		properties: {
@@ -71,29 +70,20 @@ export async function createGeminiPlanner() {
 		additionalProperties: false,
 	};
 
-	const availability = await LanguageModel.availability({
-		expectedInputs: [{ type: "text", languages: ["en"] }],
-		expectedOutputs: [{ type: "text", languages: ["en"] }],
-	});
+	async function prompt(text) {
+		const response = await promptOpenRouter(PLANNER_INSTRUCTIONS, text, PLAN_SCHEMA);
+		if (response !== null) return response;
 
-	if (availability !== "available") {
-		throw new Error(`Gemini Nano is not ready: ${availability}`);
+		localSession ??= createGeminiSession().catch((error) => {
+			localSession = null;
+			throw error;
+		});
+		return (await localSession).prompt(text, { responseConstraint: PLAN_SCHEMA });
 	}
-
-	const session = await LanguageModel.create({
-		expectedInputs: [{ type: "text", languages: ["en"] }],
-		expectedOutputs: [{ type: "text", languages: ["en"] }],
-		initialPrompts: [
-			{
-				role: "system",
-				content: PLANNER_INSTRUCTIONS,
-			},
-		],
-	});
 
 	return {
 		async plan(command, pageContext = "") {
-			const prompt = `
+			const input = `
 User command:
 ${command}
 
@@ -103,100 +93,122 @@ ${pageContext}
 Return only the JSON plan described in your instructions.
 `;
 
-			const response = await session.prompt(prompt, {
-				responseConstraint: PLAN_SCHEMA,
-			});
-
-			console.log("[Canvox] Raw Gemini response:", response);
-
-			try {
-				const cleaned = response
-					.trim()
-					.replace(/^```(?:json)?\s*/i, "")
-					.replace(/\s*```$/, "");
-
-				const raw = JSON.parse(cleaned);
-
-				// Normalize simple, explicit Canvas navigation requests.
-				// These commands do not need a multi-step LLM plan.
-				const navigationMatch = command.match(
-					/^(?:please\s+)?(?:open|go to|navigate to|show me)\s+(?:my\s+)?(?:canvas\s+)?(home|dashboard|calendar|inbox|courses)\s*\.?$/i,
-				);
-
-				if (navigationMatch) {
-					const destination = navigationMatch[1].toLowerCase();
-
-					return {
-						intent: "navigate",
-						steps: [
-							{
-								action: "navigate",
-								target: destination,
-								value: "",
-							},
-						],
-						clarification: "",
-					};
-				}
-
-				const rawSteps = raw.steps ?? raw.plan;
-
-				if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
-					throw new Error("Missing plan steps.");
-				}
-
-				const allowedIntents = ["navigate", "read", "interact", "clarify"];
-				const allowedActions = ["navigate", "summarize", "read", "click", "fill", "clarify"];
-
-				const steps = rawSteps.map((step) => {
-					const actionText = String(step.action ?? "").toLowerCase();
-
-					let action;
-
-					if (actionText === "navigate") {
-						action = "navigate";
-					} else if (actionText === "summarize") {
-						action = "summarize";
-					} else if (actionText === "read") {
-						action = "read";
-					} else if (actionText === "click") {
-						action = "click";
-					} else if (actionText === "fill") {
-						action = "fill";
-					} else if (actionText === "clarify") {
-						action = "clarify";
-					} else {
-						throw new Error(`Unsupported planner action: ${actionText}`);
-					}
-
-					return {
-						action,
-						target: String(step.target ?? step.description ?? ""),
-						value: String(step.value ?? ""),
-					};
-				});
-
-				const intent = allowedIntents.includes(raw.intent) ? raw.intent : "navigate";
-
-				if (steps.some((step) => !allowedActions.includes(step.action))) {
-					throw new Error("Unsupported action in plan.");
-				}
-
-				return {
-					intent,
-					steps,
-					clarification: String(raw.clarification ?? ""),
-				};
-			} catch (error) {
-				console.error("[Canvox] Could not parse plan:", error);
-				throw new Error("Gemini Nano returned an invalid JSON plan.");
-			}
+			const response = await prompt(input);
+			return parsePlan(response, command);
 		},
-
-		destroy() {
-			session.destroy();
+		async destroy() {
+			(await localSession)?.destroy();
 		},
 	};
 }
 
-console.log("[Canvox] Gemini planner module loaded.");
+async function createGeminiSession() {
+	if (typeof LanguageModel === "undefined") {
+		throw new Error("Chrome Prompt API is unavailable.");
+	}
+
+	const availability = await LanguageModel.availability({
+		expectedInputs: [{ type: "text", languages: ["en"] }],
+		expectedOutputs: [{ type: "text", languages: ["en"] }],
+	});
+
+	if (availability !== "available") {
+		throw new Error(`Gemini Nano is not ready: ${availability}`);
+	}
+
+	return LanguageModel.create({
+		expectedInputs: [{ type: "text", languages: ["en"] }],
+		expectedOutputs: [{ type: "text", languages: ["en"] }],
+		initialPrompts: [
+			{
+				role: "system",
+				content: PLANNER_INSTRUCTIONS,
+			},
+		],
+	});
+}
+
+function parsePlan(response, command) {
+	try {
+		const cleaned = response
+			.trim()
+			.replace(/^```(?:json)?\s*/i, "")
+			.replace(/\s*```$/, "");
+
+		const raw = JSON.parse(cleaned);
+
+		// Normalize simple, explicit Canvas navigation requests.
+		// These commands do not need a multi-step LLM plan.
+		const navigationMatch = command.match(
+			/^(?:please\s+)?(?:open|go to|navigate to|show me)\s+(?:my\s+)?(?:canvas\s+)?(home|dashboard|calendar|inbox|courses)\s*\.?$/i,
+		);
+
+		if (navigationMatch) {
+			const destination = navigationMatch[1].toLowerCase();
+
+			return {
+				intent: "navigate",
+				steps: [
+					{
+						action: "navigate",
+						target: destination,
+						value: "",
+					},
+				],
+				clarification: "",
+			};
+		}
+
+		const rawSteps = raw.steps ?? raw.plan;
+
+		if (!Array.isArray(rawSteps) || rawSteps.length === 0) {
+			throw new Error("Missing plan steps.");
+		}
+
+		const allowedIntents = ["navigate", "read", "interact", "clarify"];
+		const allowedActions = ["navigate", "summarize", "read", "click", "fill", "clarify"];
+
+		const steps = rawSteps.map((step) => {
+			const actionText = String(step.action ?? "").toLowerCase();
+
+			let action;
+
+			if (actionText === "navigate") {
+				action = "navigate";
+			} else if (actionText === "summarize") {
+				action = "summarize";
+			} else if (actionText === "read") {
+				action = "read";
+			} else if (actionText === "click") {
+				action = "click";
+			} else if (actionText === "fill") {
+				action = "fill";
+			} else if (actionText === "clarify") {
+				action = "clarify";
+			} else {
+				throw new Error(`Unsupported planner action: ${actionText}`);
+			}
+
+			return {
+				action,
+				target: String(step.target ?? step.description ?? ""),
+				value: String(step.value ?? ""),
+			};
+		});
+
+		const intent = allowedIntents.includes(raw.intent) ? raw.intent : "navigate";
+
+		if (steps.some((step) => !allowedActions.includes(step.action))) {
+			throw new Error("Unsupported action in plan.");
+		}
+
+		return {
+			intent,
+			steps,
+			clarification: String(raw.clarification ?? ""),
+		};
+	} catch (error) {
+		console.error("[Canvox] Could not parse plan:", error);
+		throw new Error("The model returned an invalid JSON plan.");
+	}
+}

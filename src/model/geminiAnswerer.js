@@ -1,5 +1,7 @@
 // geminiAnswerer.js
-//Answers a student's question about the current Canvas page using Gemini Nano.
+// Answers a student's question about the current Canvas page.
+
+import { promptOpenRouter } from "../../lib/openrouter.js";
 
 const ANSWERER_INSTRUCTIONS = `
 You are Canvox, a voice assistant helping students use Canvas.
@@ -95,7 +97,24 @@ function cleanForSpeech(response) {
 		.trim();
 }
 
-export async function createGeminiAnswerer() {
+export async function createAnswerer() {
+	let localAnswerer;
+	return {
+		async answer(question, pageContent) {
+			const pageText = (pageContent?.text || "").slice(0, MAX_PAGE_CHARS);
+			const answer = await promptOpenRouter(ANSWERER_INSTRUCTIONS, buildPrompt(question, pageContent?.title, pageText));
+			if (answer !== null) return cleanForSpeech(answer);
+
+			localAnswerer ??= createGeminiAnswerer().catch((error) => {
+				localAnswerer = null;
+				throw error;
+			});
+			return (await localAnswerer).answer(question, pageContent);
+		},
+	};
+}
+
+async function createGeminiAnswerer() {
 	console.log("[Canvox][Answerer] Initializing Gemini Nano answerer.");
 
 	if (typeof LanguageModel === "undefined") {

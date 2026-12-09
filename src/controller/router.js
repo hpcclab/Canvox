@@ -15,22 +15,23 @@ import {
 	submitAssignmentCommand,
 } from "../part c/reader.js";
 
-import { createGeminiPlanner } from "../model/geminiPlanner.js"; //importing the gemini nano route
+import { createPlanner } from "../model/geminiPlanner.js";
+import { OpenRouterError } from "../../lib/openrouter.js";
 
-let geminiPlannerPromise = null;
-async function getGeminiPlanner() {
-	if (!geminiPlannerPromise) {
-		geminiPlannerPromise = createGeminiPlanner().catch((error) => {
-			geminiPlannerPromise = null;
+let plannerPromise = null;
+async function getPlanner() {
+	if (!plannerPromise) {
+		plannerPromise = createPlanner().catch((error) => {
+			plannerPromise = null;
 			throw error;
 		});
 	}
 
-	return geminiPlannerPromise;
+	return plannerPromise;
 }
 
 /**
- * Collects a lightweight snapshot of the current Canvas page for Gemini Nano.
+ * Collects a lightweight snapshot of the current Canvas page for the model.
  * Includes the page title, URL path, visible headings, and a limited list of
  * links to provide context for interpreting user commands without passing the
  * entire page HTML to the model.
@@ -44,10 +45,7 @@ function getVisiblePageContext() {
 
 	const links = Array.from(document.querySelectorAll("a"))
 		.filter((element) => element.innerText.trim())
-		.map((element) => ({
-			text: element.innerText.trim(),
-			href: element.getAttribute("href") || "",
-		}))
+		.map((element) => element.innerText.trim())
 		.slice(0, 30);
 
 	return JSON.stringify({
@@ -137,13 +135,13 @@ export async function route(transcript, recognitionState) {
 	//    recognitionState,
 	//);
 
-	// Use Gemini Nano as a fallback for commands not handled by existing rules
+	// Use the model as a fallback for commands not handled by existing rules
 	try {
-		const planner = await getGeminiPlanner();
+		const planner = await getPlanner();
 		const pageContext = getVisiblePageContext();
 		const plan = await planner.plan(command, pageContext);
 
-		console.log("[Canvox] Gemini Nano plan:", plan);
+		console.log("[Canvox] Model plan:", plan);
 
 		if (plan.intent === "clarify" && plan.clarification) {
 			textToSpeech(plan.clarification, recognitionState);
@@ -158,7 +156,11 @@ export async function route(transcript, recognitionState) {
 			return;
 		}
 	} catch (error) {
-		console.error("[Canvox] Gemini Nano fallback failed:", error);
+		if (error instanceof OpenRouterError) {
+			textToSpeech(error.message, recognitionState);
+			return;
+		}
+		console.error("[Canvox] Model planner failed:", error);
 	}
 
 	// Preserve the original response if planning fails or returns no steps
