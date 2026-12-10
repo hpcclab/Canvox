@@ -20,6 +20,7 @@ globalThis.chrome = {
 };
 
 const tr = await import("../lib/translate.js");
+const nbk = await import("../lib/notebook.js");
 const { detectIntent, intents } = await import("../lib/intent.js");
 
 // One fake on-device translator for the whole file (translate.js caches the
@@ -142,6 +143,23 @@ test("missing 'for' between a section and a course number is restored", async ()
 	assert.equal(r2.text, "open homework 2");
 });
 
+test("What-If: Spanish wording becomes 'what if I get N on …'", async () => {
+	installFakeTranslator([
+		[/^¿Qué pasa si saco 11 en Module 1 Quiz\?$/, "What happens if I take out 11 on Module 1 Quiz?"],
+		[/^¿Y si saco 90 en el examen final\?$/, "And if I get 90 on the final exam?"],
+	]);
+	const r = await tr.toEnglish("¿Qué pasa si saco 11 en Module 1 Quiz?", { lang: "es" });
+	assert.equal(r.text, "what if I get 11 on Module 1 Quiz");
+	const r2 = await tr.toEnglish("¿Y si saco 90 en el examen final?", { lang: "es" });
+	assert.equal(r2.text, "what if I get 90 on the final exam");
+});
+
+test("singular 'tarea' becomes 'assignment' (e.g. questions about this assignment)", async () => {
+	installFakeTranslator([[/^¿Qué tenemos que hacer en esta (\[\d+\])\?$/, "What do we have to do on this $1?"]]);
+	const r = await tr.toEnglish("¿Qué tenemos que hacer en esta tarea?", { lang: "es" });
+	assert.equal(r.text, "What do we have to do on this assignment");
+});
+
 test("protected names are not translated", async () => {
 	installFakeTranslator([
 		[/^Quiero el de (\[\d+\]) por favor$/, "I want the one from $1 please"],
@@ -161,11 +179,25 @@ test("replies: 'Opening …' is sent to the translator as 'I'm opening …'", as
 	);
 	assert.equal(tr.prepareReplyForTranslation("Okay. Opening grades."), "Okay. I'm opening grades.");
 	assert.equal(tr.prepareReplyForTranslation("Say option 1."), "Say option 1.");
-	installFakeTranslator([[/^I'm opening announcement\. (.*)$/, "Estoy abriendo el anuncio. $1"]]);
+	assert.equal(
+		tr.prepareReplyForTranslation("Set Module 1 Quiz to 11. Your total is now 99.46%."),
+		"I've set Module 1 Quiz to 11. Your total is now 99.46%.",
+	);
+	// "announcement" reaches the translator as a placeholder and comes back as "anuncio".
+	installFakeTranslator([[/^I'm opening (\[\d+\])\. (.*)$/, "Estoy abriendo el $1. $2"]]);
 	assert.equal(
 		await tr.fromEnglish("Opening announcement. GEOL 1610.", { lang: "es" }),
 		"Estoy abriendo el anuncio. GEOL 1610.",
 	);
+});
+
+test("replies keep Canvas words: 'grades' becomes 'calificaciones', not 'grados'", async () => {
+	installFakeTranslator([
+		[/^I'm opening (\[\d+\])\.$/, "Estoy abriendo $1."],
+		[/grades/, "grados"],
+	]);
+	assert.equal(await tr.fromEnglish("Opening grades.", { lang: "es" }), "Estoy abriendo calificaciones.");
+	assert.equal(await tr.fromEnglish("Opening grades.", { lang: "en" }), "Opening grades.");
 });
 
 // ---- Helpers -----------------------------------------------------------------
@@ -173,6 +205,68 @@ test("isCancelPhrase matches whole-utterance cancel words only", () => {
 	assert.equal(tr.isCancelPhrase("Cancelar."), true);
 	assert.equal(tr.isCancelPhrase("olvídalo"), true);
 	assert.equal(tr.isCancelPhrase("para el lunes cancelar la reunión"), false);
+});
+
+// ---- Canvas Notebook ------------------------------------------------------------
+test("Notebook: English commands are recognized", () => {
+	assert.deepEqual(nbk.parseNotebookCommand("mark that as important"), { kind: "mark", reaction: "Important" });
+	assert.deepEqual(nbk.parseNotebookCommand("Mark this section as unclear."), { kind: "mark", reaction: "Confusing" });
+	assert.deepEqual(nbk.parseNotebookCommand("flag it confusing"), { kind: "mark", reaction: "Confusing" });
+	assert.deepEqual(nbk.parseNotebookCommand("open my notebook"), { kind: "open" });
+	assert.deepEqual(nbk.parseNotebookCommand("close the notebook"), { kind: "close" });
+	assert.deepEqual(nbk.parseNotebookCommand("read my notes"), { kind: "read", filter: null });
+	assert.deepEqual(nbk.parseNotebookCommand("read my unclear notes"), { kind: "read", filter: "Confusing" });
+	assert.deepEqual(nbk.parseNotebookCommand("read my important notes"), { kind: "read", filter: "Important" });
+	assert.deepEqual(nbk.parseNotebookCommand("go to note 2"), { kind: "goto", index: 2 });
+	assert.deepEqual(nbk.parseNotebookCommand("go to the first note"), { kind: "goto", index: 1 });
+	for (const other of [
+		"open my grades",
+		"read the page",
+		"next section",
+		"open my inbox",
+		"what if I get 90 on quiz 1",
+	]) {
+		assert.equal(nbk.parseNotebookCommand(other), null, other);
+	}
+});
+
+test("Notebook: Spanish commands become the English ones", async () => {
+	const cases = [
+		["márcalo como importante", { kind: "mark", reaction: "Important" }],
+		["marca eso como poco claro", { kind: "mark", reaction: "Confusing" }],
+		["marca esto como confuso", { kind: "mark", reaction: "Confusing" }],
+		["abre mi cuaderno", { kind: "open" }],
+		["cierra el cuaderno", { kind: "close" }],
+		["lee mis notas", { kind: "read", filter: null }],
+		["lee mis apuntes importantes", { kind: "read", filter: "Important" }],
+		["lee mis notas confusas", { kind: "read", filter: "Confusing" }],
+		["ve a la nota 2", { kind: "goto", index: 2 }],
+	];
+	for (const [es, expected] of cases) {
+		const r = await tr.toEnglish(es, { lang: "es" });
+		assert.equal(r.source, "phrasebook", es);
+		assert.deepEqual(nbk.parseNotebookCommand(r.text), expected, es);
+	}
+	// "abre mis notas" still means grades
+	assert.equal((await tr.toEnglish("abre mis notas", { lang: "es" })).text, "open my grades");
+});
+
+test("Notebook: 'no' answers to the note question", () => {
+	for (const s of ["no", "No.", "skip", "no thanks", "No, gracias", "nada", "cancelar"])
+		assert.equal(nbk.isSkipNoteReply(s), true, s);
+	for (const s of ["ask the professor about plates", "preguntar al profesor"])
+		assert.equal(nbk.isSkipNoteReply(s), false, s);
+});
+
+test("Notebook: note card labels are parsed", () => {
+	assert.deepEqual(
+		nbk.parseNoteCardLabel("note, Unclear, Click on the menu button, then on More Information., 7:32 PM"),
+		{
+			type: "Unclear",
+			text: "Click on the menu button, then on More Information.",
+			time: "7:32 PM",
+		},
+	);
 });
 
 // ---- Locale files --------------------------------------------------------------
