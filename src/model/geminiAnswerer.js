@@ -20,17 +20,17 @@ Rules:
 const MAX_PAGE_CHARS = 2000;
 
 function buildPrompt(question, title, text) {
-    return [
-        "Student's question:",
-        question,
-        "",
-        "Provided context:",
-        `Title: ${title || "Unknown"}`,
-        "Content:",
-        text || "No readable page content found",
-        "",
-        "Answer in one or two plain sentences.",
-    ].join("\n");
+	return [
+		"Student's question:",
+		question,
+		"",
+		"Provided context:",
+		`Title: ${title || "Unknown"}`,
+		"Content:",
+		text || "No readable page content found",
+		"",
+		"Answer in one or two plain sentences.",
+	].join("\n");
 }
 
 const EXAMPLES = [
@@ -136,23 +136,19 @@ export async function createGeminiAnswerer() {
 		`${((performance.now() - initStart) / 1000).toFixed(1)} seconds`,
 	);
 
-    return {
-        async answer(question, pageContent) {
-            console.log("[Canvox][Answerer] Answer request received:", question);
+	return {
+		async answer(question, pageContent) {
+			console.log("[Canvox][Answerer] Answer request received:", question);
 
-            const title = typeof pageContent === "string"
-                ? "Attached document"
-                : pageContent?.title || "Unknown";
+			const title = typeof pageContent === "string" ? "Attached document" : pageContent?.title || "Unknown";
 
-            const text = typeof pageContent === "string"
-                ? pageContent
-                : pageContent?.text || "";
+			const text = typeof pageContent === "string" ? pageContent : pageContent?.text || "";
 
-            console.log("[Canvox][Answerer] Context title:", title);
-            console.log("[Canvox][Answerer] Context text length:", text.length);
+			console.log("[Canvox][Answerer] Context title:", title);
+			console.log("[Canvox][Answerer] Context text length:", text.length);
 
-            const pageText = text.slice(0, MAX_PAGE_CHARS);
-            const prompt = buildPrompt(question, title, pageText);
+			const pageText = text.slice(0, MAX_PAGE_CHARS);
+			const prompt = buildPrompt(question, title, pageText);
 
 			console.log("[Canvox][Answerer] Page text sent to model:", pageText.length);
 			console.log("[Canvox][Answerer] Prompt length:", prompt.length);
